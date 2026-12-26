@@ -27,7 +27,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public class HeartsOfCinder implements ModInitializer {
     public static final String MOD_ID = "hearts_of_cinder";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-    public static final int MAX_HEARTS = 20;
     public static final Identifier HUD_SYNC_PACKET = new Identifier(MOD_ID, "heart_hud_sync");
     private static final UUID HEALTH_MODIFIER_ID = UUID.fromString("cc6e225d-1333-4cf3-928b-7c54bb430a2a");
     private static final Map<UUID, Long> SLEEP_START_TICKS = new ConcurrentHashMap<>();
@@ -38,6 +37,7 @@ public class HeartsOfCinder implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        CinderConfig.load(LOGGER);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.INGREDIENTS).register(entries -> entries.add(FAINT_HEART));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendHeartHudState(handler.getPlayer()));
 
@@ -86,9 +86,9 @@ public class HeartsOfCinder implements ModInitializer {
             }
 
             int progress = data.cinder$getSleepProgress() + 1;
-            if (progress >= 3) {
+            if (progress >= CinderConfig.successfulSleepsToStabilize()) {
                 data.cinder$setTemporaryHearts(data.cinder$getTemporaryHearts() - 1);
-                data.cinder$setPermanentHearts(Math.min(MAX_HEARTS,
+                data.cinder$setPermanentHearts(Math.min(CinderConfig.maxHearts(),
                         data.cinder$getPermanentHearts() + 1));
                 data.cinder$setSleepProgress(0);
                 data.cinder$setLastSleepStatus(2);
@@ -99,16 +99,17 @@ public class HeartsOfCinder implements ModInitializer {
                 data.cinder$setLastSleepStatus(1);
                 sendHeartHudState(serverPlayer);
                 serverPlayer.sendMessage(net.minecraft.text.Text.translatable(
-                        "message.hearts_of_cinder.sleep_progress", progress, 3), true);
+                        "message.hearts_of_cinder.sleep_progress", progress,
+                        CinderConfig.successfulSleepsToStabilize()), true);
             }
         });
     }
 
     public static void refreshHearts(ServerPlayerEntity player, boolean fillNewHealth) {
         HeartData data = (HeartData) player;
-        int permanent = Math.max(0, Math.min(MAX_HEARTS, data.cinder$getPermanentHearts()));
+        int permanent = Math.max(0, Math.min(CinderConfig.maxHearts(), data.cinder$getPermanentHearts()));
         int temporary = Math.max(0, data.cinder$getTemporaryHearts());
-        int total = Math.min(MAX_HEARTS, permanent + temporary);
+        int total = Math.min(CinderConfig.maxHearts(), permanent + temporary);
         EntityAttributeInstance maxHealth = player.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
         if (maxHealth != null) {
             maxHealth.removeModifier(HEALTH_MODIFIER_ID);
