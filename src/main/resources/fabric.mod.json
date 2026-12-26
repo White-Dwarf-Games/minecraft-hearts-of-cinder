@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "hearts_of_cinder",
+  "version": "${version}",
+  "name": "Hearts of Cinder",
+  "description": "A life-and-death heart progression mod.",
+  "authors": ["Noiverre"],
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.noiverre.cinder.HeartsOfCinder"],
+    "client": ["dev.noiverre.cinder.HeartsOfCinderClient"]
+  },
+  "mixins": ["hearts_of_cinder.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}
