@@ -1,7 +1,7 @@
 {
   "item.hearts_of_cinder.faint_heart": "Faint Heart",
   "message.hearts_of_cinder.stabilized": "A temporary heart has stabilized.",
-  "message.hearts_of_cinder.sleep_progress": "Temporary heart stabilization: %1$s/3 nights",
+  "message.hearts_of_cinder.sleep_progress": "Temporary heart stabilization: %1$s/%2$s nights",
   "message.hearts_of_cinder.sleep_too_short": "Sleep not counted: only %1$s ticks slept (need 100).",
   "message.hearts_of_cinder.no_temporary_hearts": "No temporary heart is waiting to stabilize."
 }

@@ -20,7 +20,7 @@ public class FaintHeartItem extends Item {
     public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
         ItemStack stack = user.getStackInHand(hand);
         HeartData data = (HeartData) user;
-        if (data.cinder$getPermanentHearts() + data.cinder$getTemporaryHearts() >= HeartsOfCinder.MAX_HEARTS) {
+        if (data.cinder$getPermanentHearts() + data.cinder$getTemporaryHearts() >= CinderConfig.maxHearts()) {
             return TypedActionResult.fail(stack);
         }
         return super.use(world, user, hand);
@@ -31,7 +31,7 @@ public class FaintHeartItem extends Item {
         ItemStack result = super.finishUsing(stack, world, user);
         if (user instanceof ServerPlayerEntity serverPlayer) {
             HeartData data = (HeartData) serverPlayer;
-            if (data.cinder$getPermanentHearts() + data.cinder$getTemporaryHearts() < HeartsOfCinder.MAX_HEARTS) {
+            if (data.cinder$getPermanentHearts() + data.cinder$getTemporaryHearts() < CinderConfig.maxHearts()) {
                 data.cinder$setTemporaryHearts(data.cinder$getTemporaryHearts() + 1);
                 HeartsOfCinder.refreshHearts(serverPlayer, true);
                 serverPlayer.getWorld().playSound(null, serverPlayer.getBlockPos(), SoundEvents.ENTITY_PLAYER_BURP,

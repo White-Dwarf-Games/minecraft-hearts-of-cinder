@@ -15,7 +15,8 @@ public abstract class LivingEntityMixin {
         if (self instanceof PlayerEntity player && player instanceof HeartData data
                 && data.cinder$getTemporaryHearts() > 0
                 && player.getHealth() > data.cinder$getPermanentHearts() * 2.0F) {
-            return amount * 0.5F;
+            double timeMultiplier = 1.0 + dev.noiverre.cinder.CinderConfig.temporaryHeartRegenerationTimePercent() / 100.0;
+            return (float) (amount / timeMultiplier);
         }
         return amount;
     }

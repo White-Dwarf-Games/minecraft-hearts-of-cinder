@@ -10,6 +10,7 @@ import net.minecraft.text.Text;
 public class HeartsOfCinderClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        CinderConfig.load(HeartsOfCinder.LOGGER);
         ClientPlayNetworking.registerGlobalReceiver(HeartsOfCinder.HUD_SYNC_PACKET, (client, handler, buf, responseSender) -> {
             int permanentHearts = buf.readVarInt();
             int temporaryHearts = buf.readVarInt();
@@ -19,6 +20,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> HeartHudState.clear());
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
+            if (!CinderConfig.showDebugHud()) return;
             int temporary = HeartHudState.getTemporaryHearts();
             int status = HeartHudState.getLastSleepStatus();
             if (temporary <= 0 && status == 0) return;
@@ -27,7 +29,8 @@ public class HeartsOfCinderClient implements ClientModInitializer {
 
             String hearts = "Cinder hearts — permanent: " + HeartHudState.getPermanentHearts()
                     + " | temporary: " + temporary;
-            String progress = "Stabilization: " + HeartHudState.getSleepProgress() + "/3 sleeps for next heart";
+            String progress = "Stabilization: " + HeartHudState.getSleepProgress() + "/"
+                    + CinderConfig.successfulSleepsToStabilize() + " sleeps for next heart";
             String result = switch (status) {
                 case 1 -> "Last sleep: counted";
                 case 2 -> "Last sleep: heart stabilized";
