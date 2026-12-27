@@ -34,6 +34,9 @@ public class HeartsOfCinder implements ModInitializer {
     public static final Item FAINT_HEART = Registry.register(Registries.ITEM,
             new Identifier(MOD_ID, "faint_heart"), new FaintHeartItem(new Item.Settings().maxCount(16)
                     .food(new FoodComponent.Builder().hunger(0).saturationModifier(0.0F).alwaysEdible().build())));
+    public static final net.minecraft.recipe.RecipeSerializer<ConfigurableFaintHeartRecipe> FAINT_HEART_RECIPE_SERIALIZER =
+            Registry.register(Registries.RECIPE_SERIALIZER, new Identifier(MOD_ID, "configurable_shaped"),
+                    new ConfigurableFaintHeartRecipe.Serializer());
 
     @Override
     public void onInitialize() {
