@@ -34,8 +34,10 @@ public abstract class MinecraftClientMixin {
                     boolean isHardcore = this.world.getLevelProperties().isHardcore();
                     HeartsOfCinderClient.markDeathAnimationPlayed(this.player);
                     HeartsOfCinderClient.clearActiveFeedback();
-                    return new HeartShatterScreen(deathScreen, isTemporary, isFinalPermanent, isHardcore);
+                    return new HeartShatterScreen(this.player, deathScreen, isTemporary, isFinalPermanent, isHardcore);
                 }
+            } else if (!HeartsOfCinderClient.isDeathHudRemoved(this.player)) {
+                HeartsOfCinderClient.applyDeathHeartRemoval(this.player);
             }
         }
         return screen;

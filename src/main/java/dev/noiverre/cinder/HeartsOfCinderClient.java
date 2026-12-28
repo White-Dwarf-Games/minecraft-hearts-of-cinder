@@ -10,8 +10,10 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.DeathScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
@@ -31,6 +33,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
     private static final int PROGRESS_FLASH_TICKS = 18;
     private static final int PROGRESS_ANIM_TICKS = 48;
     private static final int STABILIZE_ANIM_TICKS = 40;
+    private static final float RESPAWN_FADE_DURATION = 1.15F;
 
     private static int flashTicksRemaining = 0;
     private static int flashMaxTicks = 1;
@@ -41,7 +44,9 @@ public class HeartsOfCinderClient implements ClientModInitializer {
     private static int animRequired = 1;
 
     private static int stabilizeTicksRemaining = 0;
+    private static long respawnFadeStartNanos = 0L;
     private static WeakReference<ClientPlayerEntity> deathAnimationPlayer = null;
+    private static WeakReference<ClientPlayerEntity> deathHudRemovedForPlayer = null;
 
     public static boolean hasDeathAnimationPlayed(ClientPlayerEntity player) {
         return player != null && deathAnimationPlayer != null && deathAnimationPlayer.get() == player;
@@ -49,6 +54,33 @@ public class HeartsOfCinderClient implements ClientModInitializer {
 
     public static void markDeathAnimationPlayed(ClientPlayerEntity player) {
         deathAnimationPlayer = player == null ? null : new WeakReference<>(player);
+    }
+
+    public static boolean isDeathHudRemoved(PlayerEntity player) {
+        return player != null && deathHudRemovedForPlayer != null && deathHudRemovedForPlayer.get() == player;
+    }
+
+    public static void applyDeathHeartRemoval(ClientPlayerEntity player) {
+        if (player == null || isDeathHudRemoved(player)) return;
+        int permanent = HeartHudState.getPermanentHearts();
+        int temporary = HeartHudState.getTemporaryHearts();
+        int status = HeartHudState.getLastSleepStatus();
+        if (temporary > 0) {
+            HeartHudState.update(permanent, 0, 0, status);
+        } else if (permanent > 0) {
+            HeartHudState.update(permanent - 1, 0, 0, status);
+        }
+        deathHudRemovedForPlayer = new WeakReference<>(player);
+    }
+
+    public static void startRespawnFadeFromBlack() {
+        respawnFadeStartNanos = System.nanoTime();
+    }
+
+    public static void clearDeathState() {
+        deathAnimationPlayer = null;
+        deathHudRemovedForPlayer = null;
+        respawnFadeStartNanos = 0L;
     }
 
     public static void clearActiveFeedback() {
@@ -66,8 +98,24 @@ public class HeartsOfCinderClient implements ClientModInitializer {
             int temporaryHearts = buf.readVarInt();
             int sleepProgress = buf.readVarInt();
             int lastSleepStatus = buf.readVarInt();
-            client.execute(() -> HeartHudState.update(permanentHearts, temporaryHearts, sleepProgress, lastSleepStatus));
+            client.execute(() -> {
+                if (client.player != null && client.player.isAlive()) {
+                    deathHudRemovedForPlayer = null;
+                }
+                if (isDeathHudRemoved(client.player)) {
+                    return;
+                }
+                HeartHudState.update(permanentHearts, temporaryHearts, sleepProgress, lastSleepStatus);
+            });
         });
+        ClientPlayNetworking.registerGlobalReceiver(HeartsOfCinder.RESURRECT_RESET_PACKET, (client, handler, buf, responseSender) ->
+                client.execute(() -> {
+                    clearActiveFeedback();
+                    clearDeathState();
+                    if (client.currentScreen instanceof HeartShatterScreen || client.currentScreen instanceof DeathScreen) {
+                        client.setScreen(null);
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(HeartsOfCinder.FEEDBACK_PACKET, (client, handler, buf, responseSender) -> {
             int feedbackType = buf.readVarInt();
             int progress = buf.readVarInt();
@@ -99,6 +147,9 @@ public class HeartsOfCinderClient implements ClientModInitializer {
             if (deathAnimationPlayer != null && client.player != null && deathAnimationPlayer.get() != client.player) {
                 deathAnimationPlayer = null;
             }
+            if (deathHudRemovedForPlayer != null && client.player != null && deathHudRemovedForPlayer.get() != client.player) {
+                deathHudRemovedForPlayer = null;
+            }
             if (client.isPaused()) return;
             if (flashTicksRemaining > 0) flashTicksRemaining--;
             if (progressTicksRemaining > 0) progressTicksRemaining--;
@@ -107,7 +158,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             HeartHudState.clear();
             clearActiveFeedback();
-            deathAnimationPlayer = null;
+            clearDeathState();
         });
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
             MinecraftClient client = MinecraftClient.getInstance();
@@ -115,6 +166,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
             renderFeedbackFlash(drawContext, effectiveDelta);
             renderProgressAnimation(drawContext, client, effectiveDelta);
             renderStabilizeAnimation(drawContext, client, effectiveDelta);
+            renderRespawnFadeOverlay(drawContext);
             if (!CinderConfig.showDebugHud()) return;
             int temporary = HeartHudState.getTemporaryHearts();
             int status = HeartHudState.getLastSleepStatus();
@@ -239,7 +291,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
         matrices.translate(-4.5F, -4.5F, 0.0F);
 
         context.setShaderColor(1.0F, 1.0F, 1.0F, alpha);
-        context.drawTexture(CINDER_HEARTS, 0, 0, 18, 0, 9, 9, 27, 9);
+        context.drawTexture(CINDER_HEARTS, 0, 0, 18, 0, 9, 9, 27, 36);
 
         if (fillRows > 0) {
             int topRow = 9 - fillRows;
@@ -301,7 +353,7 @@ public class HeartsOfCinderClient implements ClientModInitializer {
                 if (filled) {
                     context.drawTexture(VANILLA_ICONS, 0, 0, 52, heartV, 9, 9, 256, 256);
                 } else {
-                    context.drawTexture(CINDER_HEARTS, 0, 0, 0, 0, 9, 9, 27, 9);
+                    context.drawTexture(CINDER_HEARTS, 0, 0, 0, 0, 9, 9, 27, 36);
                 }
                 matrices.pop();
             }
@@ -408,6 +460,26 @@ public class HeartsOfCinderClient implements ClientModInitializer {
 
         context.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         RenderSystem.disableBlend();
+    }
+
+    private static void renderRespawnFadeOverlay(DrawContext context) {
+        if (respawnFadeStartNanos == 0L) return;
+        float elapsed = (System.nanoTime() - respawnFadeStartNanos) / 1_000_000_000.0F;
+        if (elapsed >= RESPAWN_FADE_DURATION) {
+            respawnFadeStartNanos = 0L;
+            return;
+        }
+        float u = MathHelper.clamp(elapsed / RESPAWN_FADE_DURATION, 0.0F, 1.0F);
+        float smooth = u * u * (3.0F - 2.0F * u);
+        int alpha = MathHelper.clamp(Math.round((1.0F - smooth) * 255.0F), 0, 255);
+        if (alpha <= 0) return;
+
+        int width = context.getScaledWindowWidth();
+        int height = context.getScaledWindowHeight();
+        context.getMatrices().push();
+        context.getMatrices().translate(0.0F, 0.0F, 1000.0F);
+        context.fill(0, 0, width, height, alpha << 24);
+        context.getMatrices().pop();
     }
 
     private static int getVanillaHeartV(MinecraftClient client) {

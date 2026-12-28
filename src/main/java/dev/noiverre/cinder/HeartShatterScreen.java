@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.DeathScreen;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.Text;
@@ -23,6 +24,11 @@ public class HeartShatterScreen extends Screen {
     private static final float CRACK_TIME = 0.25F;
     private static final float SHATTER_TIME = 0.50F;
     private static final float END_TIME = 1.20F;
+    private static final float FINAL_FADE_BLACK_START = 0.90F;
+    private static final float FINAL_FADE_BLACK_END = 1.50F;
+    private static final float FINAL_RESPAWN_REQUEST_TIME = 1.55F;
+    private static final float FINAL_MIN_BLACK_HOLD = 1.72F;
+    private static final float FINAL_RESPAWN_TIMEOUT = 4.50F;
 
     private static final int[] SPLIT_X = {4, 5, 4, 5, 4, 5, 4, 4, 5};
 
@@ -55,6 +61,7 @@ public class HeartShatterScreen extends Screen {
     private static final List<Patch> CINDER_PIXELS = collectSinglePixels(CINDER_MASK);
     private static final List<Patch> VANILLA_PIXELS = collectSinglePixels(VANILLA_FILL_MASK);
 
+    private final ClientPlayerEntity deadPlayer;
     private final DeathScreen nextScreen;
     private final boolean isTemporary;
     private final boolean isFinalPermanent;
@@ -65,10 +72,13 @@ public class HeartShatterScreen extends Screen {
     private long startNanos = 0L;
     private boolean crackSoundPlayed = false;
     private boolean shatterSoundPlayed = false;
+    private boolean respawnRequested = false;
     private boolean finished = false;
 
-    public HeartShatterScreen(DeathScreen nextScreen, boolean isTemporary, boolean isFinalPermanent, boolean isHardcore) {
+    public HeartShatterScreen(ClientPlayerEntity deadPlayer, DeathScreen nextScreen,
+                              boolean isTemporary, boolean isFinalPermanent, boolean isHardcore) {
         super(Text.empty());
+        this.deadPlayer = deadPlayer;
         this.nextScreen = nextScreen;
         this.isTemporary = isTemporary;
         this.isFinalPermanent = isFinalPermanent;
@@ -198,8 +208,37 @@ public class HeartShatterScreen extends Screen {
                         PositionedSoundInstance.master(HeartsOfCinder.HEART_SHATTER_SOUND, pitch, vol));
             }
         }
-        if (elapsed >= END_TIME) {
+        if (isFinalPermanent) {
+            if (!respawnRequested && elapsed >= FINAL_RESPAWN_REQUEST_TIME) {
+                respawnRequested = true;
+                HeartHudState.update(0, 0, 0, HeartHudState.getLastSleepStatus());
+                if (this.deadPlayer != null) {
+                    this.deadPlayer.requestRespawn();
+                }
+            }
+            if (elapsed >= FINAL_MIN_BLACK_HOLD) {
+                boolean respawned = this.client != null
+                        && this.client.player != null
+                        && this.client.player != this.deadPlayer
+                        && this.client.player.isAlive();
+                if (respawned || elapsed >= FINAL_RESPAWN_TIMEOUT) {
+                    finished = true;
+                    HeartsOfCinderClient.startRespawnFadeFromBlack();
+                    if (this.client != null) {
+                        this.client.setScreen(null);
+                    }
+                    // Keep this frame completely black so the handoff to the HUD fade overlay never flashes.
+                    context.fill(0, 0, this.width, this.height, 0xFF000000);
+                    return;
+                }
+            }
+            if (elapsed >= FINAL_FADE_BLACK_END) {
+                context.fill(0, 0, this.width, this.height, 0xFF000000);
+                return;
+            }
+        } else if (elapsed >= END_TIME) {
             finished = true;
+            HeartsOfCinderClient.applyDeathHeartRemoval(this.deadPlayer);
             if (this.client != null) {
                 this.client.setScreen(this.nextScreen);
             }
@@ -235,7 +274,7 @@ public class HeartShatterScreen extends Screen {
         int baseU = isTemporary ? 18 : 52;
         int baseV = isTemporary ? 0 : (isHardcore ? 45 : 0);
         int texW = isTemporary ? 27 : 256;
-        int texH = isTemporary ? 9 : 256;
+        int texH = isTemporary ? 36 : 256;
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -255,6 +294,20 @@ public class HeartShatterScreen extends Screen {
             if (flashAlpha > 0) {
                 int flashRgb = isTemporary ? 0xFFE5B3 : (isFinalPermanent ? 0xFF4A4A : 0xFFE0DC);
                 context.fill(0, 0, this.width, this.height, (flashAlpha << 24) | flashRgb);
+            }
+        }
+
+        if (isFinalPermanent && elapsed >= FINAL_FADE_BLACK_START) {
+            float fadeU = MathHelper.clamp(
+                    (elapsed - FINAL_FADE_BLACK_START) / (FINAL_FADE_BLACK_END - FINAL_FADE_BLACK_START),
+                    0.0F, 1.0F);
+            float smooth = fadeU * fadeU * (3.0F - 2.0F * fadeU);
+            int blackAlpha = MathHelper.clamp(Math.round(smooth * 255.0F), 0, 255);
+            if (blackAlpha > 0) {
+                context.getMatrices().push();
+                context.getMatrices().translate(0.0F, 0.0F, 400.0F);
+                context.fill(0, 0, this.width, this.height, blackAlpha << 24);
+                context.getMatrices().pop();
             }
         }
 

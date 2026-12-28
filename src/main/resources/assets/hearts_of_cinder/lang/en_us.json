@@ -7,5 +7,6 @@
   "subtitles.hearts_of_cinder.faint_heart_consume": "Faint Heart ignites",
   "subtitles.hearts_of_cinder.heart_stabilize": "Heart stabilizes",
   "subtitles.hearts_of_cinder.heart_crack": "Heart cracks",
-  "subtitles.hearts_of_cinder.heart_shatter": "Heart shatters"
+  "subtitles.hearts_of_cinder.heart_shatter": "Heart shatters",
+  "command.hearts_of_cinder.resurrect.success": "Resurrected %1$s with 1 permanent heart."
 }
