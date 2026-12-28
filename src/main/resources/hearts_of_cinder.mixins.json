@@ -8,7 +8,10 @@
   ],
   "client": [
     "InGameHudMixin",
-    "ItemRendererMixin"
+    "ItemRendererMixin",
+    "MinecraftClientMixin",
+    "DeathScreenMixin",
+    "GameRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1
