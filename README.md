@@ -7,12 +7,32 @@ Fabric mod for Minecraft 1.20.1.
 - Players start with 10 permanent hearts; total heart capacity is configurable (default 20).
 - A death removes all temporary hearts. If the player has none, the death removes one permanent heart.
 - At 0 permanent hearts, the player is switched to spectator mode.
-- Faint Heart is a creative-tab item. Consuming one grants one temporary heart if the player is below the configured cap.
+- Faint Heart is an edible item (stack size 16) in the Ingredients creative tab. Consuming one grants one temporary heart if the player is below the configured cap.
 - A shaped recipe crafts one Faint Heart from netherite ingots across the top, diamonds across the middle, and emeralds across the bottom. Datapacks can override the recipe.
-- Temporary hearts use an ember-orange HUD texture so they are visually distinct from permanent hearts.
+- Temporary hearts use an Ash & Ruby HUD texture so they are visually distinct from permanent hearts. The next temporary heart to stabilize shows progressive fill stages across 3 visual tiers.
+- Faint Heart uses a flattened 2D icon in inventory/GUI slots and a 3D model when held or dropped.
 - Temporary-heart regeneration time is configurable relative to normal regeneration and effects (default +75%, meaning 75% slower).
 - One temporary heart stabilizes after the configured number of successful sleeps (default four). A sleep must last at least 100 world ticks to count. Progress is sequential: sleep progress applies to one temporary heart at a time. Stabilization converts that temporary heart into a permanent heart without changing total capacity.
 - The debug readout is disabled by default and can be enabled in the config.
+
+## Visuals, Audio & Death Flow
+
+- Custom sound events cover Faint Heart consumption, heart stabilization, cracking, and shattering (with subtitles).
+- Consuming a Faint Heart arcs a 3D Faint Heart from the health bar to the center of the screen, plays its spin/ember flash feedback, and arcs back into the health bar.
+- Intermediate qualifying sleeps play a wordless filling-heart and pip animation (falling back to a segmented bar for more than 10 required sleeps). Final stabilization plays a permanent red heart popup with a golden halo.
+- Non-final deaths play a short heart-shatter animation with pixel-patch shatter particles, remove the lost heart from the HUD as soon as the Death screen appears, and make respawn buttons immediately clickable.
+- Losing the final permanent heart (`1 -> 0`) skips the Death screen, plays a heavier shatter animation, fades to black, respawns the player in spectator mode, and fades back in.
+
+## Commands
+
+- `/cinder resurrect [target]` (permission level 2): Clears pending sleep, death, and feedback flags, fades to black, respawns or teleports the player to their valid spawn point (bed, charged respawn anchor without consuming a charge, forced spawn, or Overworld spawn), restores them to survival mode with 1 permanent heart (0 temporary hearts, 0 sleep progress), clears status effects, fire, fall distance, and frozen ticks, restores air and hunger, and fades back in.
+
+## Requirements
+
+- Minecraft `~1.20.1`
+- Fabric Loader `>=0.14.21`
+- Fabric API
+- Java `>=17`
 
 ## Configuration
 
