@@ -1,16 +1,22 @@
 package dev.noiverre.cinder;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
 public class HeartsOfCinderClient implements ClientModInitializer {
+    public static final Identifier FAINT_HEART_3D_MODEL =
+            new Identifier(HeartsOfCinder.MOD_ID, "item/faint_heart_3d");
+
     @Override
     public void onInitializeClient() {
         CinderConfig.load(HeartsOfCinder.LOGGER);
+        ModelLoadingPlugin.register(plugin -> plugin.addModels(FAINT_HEART_3D_MODEL));
         ClientPlayNetworking.registerGlobalReceiver(HeartsOfCinder.HUD_SYNC_PACKET, (client, handler, buf, responseSender) -> {
             int permanentHearts = buf.readVarInt();
             int temporaryHearts = buf.readVarInt();
