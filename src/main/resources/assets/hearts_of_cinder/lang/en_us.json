@@ -3,5 +3,7 @@
   "message.hearts_of_cinder.stabilized": "A temporary heart has stabilized.",
   "message.hearts_of_cinder.sleep_progress": "Temporary heart stabilization: %1$s/%2$s nights",
   "message.hearts_of_cinder.sleep_too_short": "Sleep not counted: only %1$s ticks slept (need 100).",
-  "message.hearts_of_cinder.no_temporary_hearts": "No temporary heart is waiting to stabilize."
+  "message.hearts_of_cinder.no_temporary_hearts": "No temporary heart is waiting to stabilize.",
+  "subtitles.hearts_of_cinder.faint_heart_consume": "Faint Heart ignites",
+  "subtitles.hearts_of_cinder.heart_stabilize": "Heart stabilizes"
 }

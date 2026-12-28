@@ -5,8 +5,6 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
 import net.minecraft.util.TypedActionResult;
 import net.minecraft.world.World;
@@ -34,8 +32,7 @@ public class FaintHeartItem extends Item {
             if (data.cinder$getPermanentHearts() + data.cinder$getTemporaryHearts() < CinderConfig.maxHearts()) {
                 data.cinder$setTemporaryHearts(data.cinder$getTemporaryHearts() + 1);
                 HeartsOfCinder.refreshHearts(serverPlayer, true);
-                serverPlayer.getWorld().playSound(null, serverPlayer.getBlockPos(), SoundEvents.ENTITY_PLAYER_BURP,
-                        SoundCategory.PLAYERS, 0.7F, 0.8F);
+                HeartsOfCinder.playHeartFeedback(serverPlayer, HeartsOfCinder.FEEDBACK_CONSUME);
             }
         }
         return result;

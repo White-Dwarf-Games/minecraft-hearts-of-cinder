@@ -16,7 +16,7 @@ public final class HeartHudState {
     public static void update(int permanent, int temporary, int progress, int status) {
         permanentHearts = Math.max(0, Math.min(20, permanent));
         temporaryHearts = Math.max(0, Math.min(20, temporary));
-        sleepProgress = Math.max(0, Math.min(2, progress));
+        sleepProgress = Math.max(0, progress);
         lastSleepStatus = Math.max(0, Math.min(4, status));
     }
 

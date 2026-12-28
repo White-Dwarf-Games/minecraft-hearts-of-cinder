@@ -1,0 +1,14 @@
+{
+  "faint_heart_consume": {
+    "subtitle": "subtitles.hearts_of_cinder.faint_heart_consume",
+    "sounds": [
+      "hearts_of_cinder:faint_heart_consume"
+    ]
+  },
+  "heart_stabilize": {
+    "subtitle": "subtitles.hearts_of_cinder.heart_stabilize",
+    "sounds": [
+      "hearts_of_cinder:heart_stabilize"
+    ]
+  }
+}

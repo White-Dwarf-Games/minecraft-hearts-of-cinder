@@ -3,6 +3,7 @@ package dev.noiverre.cinder;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -12,9 +13,14 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.item.FoodComponent;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.GameMode;
 import org.slf4j.Logger;
@@ -28,8 +34,16 @@ public class HeartsOfCinder implements ModInitializer {
     public static final String MOD_ID = "hearts_of_cinder";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     public static final Identifier HUD_SYNC_PACKET = new Identifier(MOD_ID, "heart_hud_sync");
+    public static final Identifier FEEDBACK_PACKET = new Identifier(MOD_ID, "heart_feedback");
+    public static final int FEEDBACK_CONSUME = 0;
+    public static final int FEEDBACK_STABILIZE = 1;
+    public static final int FEEDBACK_PROGRESS = 2;
+    private static final int WAKE_FEEDBACK_DELAY_TICKS = 10;
     private static final UUID HEALTH_MODIFIER_ID = UUID.fromString("cc6e225d-1333-4cf3-928b-7c54bb430a2a");
     private static final Map<UUID, Long> SLEEP_START_TICKS = new ConcurrentHashMap<>();
+    private static final Map<UUID, PendingWakeFeedback> PENDING_WAKE_FEEDBACK = new ConcurrentHashMap<>();
+
+    private record PendingWakeFeedback(int type, int remainingTicks, int progress, int required) {}
 
     public static final Item FAINT_HEART = Registry.register(Registries.ITEM,
             new Identifier(MOD_ID, "faint_heart"), new FaintHeartItem(new Item.Settings().maxCount(16)
@@ -37,12 +51,42 @@ public class HeartsOfCinder implements ModInitializer {
     public static final net.minecraft.recipe.RecipeSerializer<ConfigurableFaintHeartRecipe> FAINT_HEART_RECIPE_SERIALIZER =
             Registry.register(Registries.RECIPE_SERIALIZER, new Identifier(MOD_ID, "configurable_shaped"),
                     new ConfigurableFaintHeartRecipe.Serializer());
+    public static final SoundEvent FAINT_HEART_CONSUME_SOUND = registerSound("faint_heart_consume");
+    public static final SoundEvent HEART_STABILIZE_SOUND = registerSound("heart_stabilize");
+
+    private static SoundEvent registerSound(String name) {
+        Identifier id = new Identifier(MOD_ID, name);
+        return Registry.register(Registries.SOUND_EVENT, id, SoundEvent.of(id));
+    }
 
     @Override
     public void onInitialize() {
         CinderConfig.load(LOGGER);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.INGREDIENTS).register(entries -> entries.add(FAINT_HEART));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendHeartHudState(handler.getPlayer()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID playerId = handler.getPlayer().getUuid();
+            SLEEP_START_TICKS.remove(playerId);
+            PENDING_WAKE_FEEDBACK.remove(playerId);
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (PENDING_WAKE_FEEDBACK.isEmpty()) return;
+            for (Map.Entry<UUID, PendingWakeFeedback> entry : PENDING_WAKE_FEEDBACK.entrySet()) {
+                PendingWakeFeedback pending = entry.getValue();
+                int remaining = pending.remainingTicks() - 1;
+                if (remaining <= 0) {
+                    UUID playerId = entry.getKey();
+                    PENDING_WAKE_FEEDBACK.remove(playerId);
+                    ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+                    if (player != null && !player.isRemoved() && player.isAlive()) {
+                        playHeartFeedback(player, pending.type(), pending.progress(), pending.required());
+                    }
+                } else {
+                    entry.setValue(new PendingWakeFeedback(
+                            pending.type(), remaining, pending.progress(), pending.required()));
+                }
+            }
+        });
 
         ServerPlayerEvents.COPY_FROM.register((oldPlayer, newPlayer, alive) -> {
             HeartData oldData = (HeartData) oldPlayer;
@@ -51,6 +95,7 @@ public class HeartsOfCinder implements ModInitializer {
             newData.cinder$setTemporaryHearts(oldData.cinder$getTemporaryHearts());
             newData.cinder$setSleepProgress(oldData.cinder$getSleepProgress());
             if (!alive) {
+                PENDING_WAKE_FEEDBACK.remove(newPlayer.getUuid());
                 if (newData.cinder$getTemporaryHearts() > 0) {
                     newData.cinder$setTemporaryHearts(0);
                 } else if (newData.cinder$getPermanentHearts() > 0) {
@@ -88,24 +133,63 @@ public class HeartsOfCinder implements ModInitializer {
                 return;
             }
 
+            int required = CinderConfig.successfulSleepsToStabilize();
             int progress = data.cinder$getSleepProgress() + 1;
-            if (progress >= CinderConfig.successfulSleepsToStabilize()) {
+            if (progress >= required) {
                 data.cinder$setTemporaryHearts(data.cinder$getTemporaryHearts() - 1);
                 data.cinder$setPermanentHearts(Math.min(CinderConfig.maxHearts(),
                         data.cinder$getPermanentHearts() + 1));
                 data.cinder$setSleepProgress(0);
                 data.cinder$setLastSleepStatus(2);
                 refreshHearts(serverPlayer, false);
-                serverPlayer.sendMessage(net.minecraft.text.Text.translatable("message.hearts_of_cinder.stabilized"), true);
+                PENDING_WAKE_FEEDBACK.put(serverPlayer.getUuid(),
+                        new PendingWakeFeedback(FEEDBACK_STABILIZE, WAKE_FEEDBACK_DELAY_TICKS, required, required));
             } else {
                 data.cinder$setSleepProgress(progress);
                 data.cinder$setLastSleepStatus(1);
                 sendHeartHudState(serverPlayer);
-                serverPlayer.sendMessage(net.minecraft.text.Text.translatable(
-                        "message.hearts_of_cinder.sleep_progress", progress,
-                        CinderConfig.successfulSleepsToStabilize()), true);
+                PENDING_WAKE_FEEDBACK.put(serverPlayer.getUuid(),
+                        new PendingWakeFeedback(FEEDBACK_PROGRESS, WAKE_FEEDBACK_DELAY_TICKS, progress, required));
             }
         });
+    }
+
+    public static void playHeartFeedback(ServerPlayerEntity player, int feedbackType) {
+        playHeartFeedback(player, feedbackType, 0, 0);
+    }
+
+    public static void playHeartFeedback(ServerPlayerEntity player, int feedbackType, int progress, int required) {
+        ServerWorld world = player.getServerWorld();
+        double cx = player.getX();
+        double cy = player.getY() + player.getHeight() * 0.55;
+        double cz = player.getZ();
+
+        if (feedbackType == FEEDBACK_STABILIZE) {
+            world.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    HEART_STABILIZE_SOUND, SoundCategory.PLAYERS, 1.0F, 1.0F);
+            world.spawnParticles(ParticleTypes.HEART, cx, cy + 0.25, cz, 8, 0.45, 0.35, 0.45, 0.04);
+            world.spawnParticles(ParticleTypes.END_ROD, cx, cy, cz, 18, 0.45, 0.45, 0.45, 0.08);
+            world.spawnParticles(ParticleTypes.WAX_ON, cx, cy, cz, 14, 0.5, 0.4, 0.5, 0.05);
+            world.spawnParticles(ParticleTypes.SMALL_FLAME, cx, cy, cz, 16, 0.45, 0.35, 0.45, 0.04);
+        } else if (feedbackType == FEEDBACK_PROGRESS) {
+            world.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    FAINT_HEART_CONSUME_SOUND, SoundCategory.PLAYERS, 0.42F, 0.85F);
+            world.spawnParticles(ParticleTypes.SMALL_FLAME, cx, cy, cz, 8, 0.35, 0.3, 0.35, 0.03);
+            world.spawnParticles(ParticleTypes.ASH, cx, cy, cz, 10, 0.4, 0.35, 0.4, 0.02);
+            world.spawnParticles(ParticleTypes.WAX_ON, cx, cy, cz, 4, 0.35, 0.3, 0.35, 0.03);
+        } else {
+            world.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    FAINT_HEART_CONSUME_SOUND, SoundCategory.PLAYERS, 0.95F, 1.0F);
+            world.spawnParticles(ParticleTypes.FLAME, cx, cy, cz, 14, 0.4, 0.35, 0.4, 0.05);
+            world.spawnParticles(ParticleTypes.SMALL_FLAME, cx, cy, cz, 12, 0.35, 0.3, 0.35, 0.03);
+            world.spawnParticles(ParticleTypes.ASH, cx, cy, cz, 20, 0.45, 0.4, 0.45, 0.02);
+        }
+
+        PacketByteBuf buffer = PacketByteBufs.create();
+        buffer.writeVarInt(feedbackType);
+        buffer.writeVarInt(progress);
+        buffer.writeVarInt(required);
+        ServerPlayNetworking.send(player, FEEDBACK_PACKET, buffer);
     }
 
     public static void refreshHearts(ServerPlayerEntity player, boolean fillNewHealth) {
