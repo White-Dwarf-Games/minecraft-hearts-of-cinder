@@ -9,9 +9,12 @@ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.command.argument.EntityArgumentType;
 import net.minecraft.entity.attribute.EntityAttributeInstance;
 import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.FoodComponent;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
@@ -19,6 +22,8 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.registry.tag.BlockTags;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -27,11 +32,15 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,10 +54,14 @@ public class HeartsOfCinder implements ModInitializer {
     public static final int FEEDBACK_CONSUME = 0;
     public static final int FEEDBACK_STABILIZE = 1;
     public static final int FEEDBACK_PROGRESS = 2;
+    public static final int RESURRECT_PHASE_FADE_TO_BLACK = 0;
+    public static final int RESURRECT_PHASE_FADE_FROM_BLACK = 1;
     private static final int WAKE_FEEDBACK_DELAY_TICKS = 10;
+    private static final int RESURRECT_FADE_DELAY_TICKS = 15;
     private static final UUID HEALTH_MODIFIER_ID = UUID.fromString("cc6e225d-1333-4cf3-928b-7c54bb430a2a");
     private static final Map<UUID, Long> SLEEP_START_TICKS = new ConcurrentHashMap<>();
     private static final Map<UUID, PendingWakeFeedback> PENDING_WAKE_FEEDBACK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> PENDING_RESURRECTS = new ConcurrentHashMap<>();
     private static final Set<UUID> SUPPRESS_DEATH_PENALTY = ConcurrentHashMap.newKeySet();
 
     private record PendingWakeFeedback(int type, int remainingTicks, int progress, int required) {}
@@ -86,8 +99,24 @@ public class HeartsOfCinder implements ModInitializer {
             UUID playerId = handler.getPlayer().getUuid();
             SLEEP_START_TICKS.remove(playerId);
             PENDING_WAKE_FEEDBACK.remove(playerId);
+            PENDING_RESURRECTS.remove(playerId);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (!PENDING_RESURRECTS.isEmpty()) {
+                for (Map.Entry<UUID, Integer> entry : PENDING_RESURRECTS.entrySet()) {
+                    UUID playerId = entry.getKey();
+                    int remaining = entry.getValue() - 1;
+                    if (remaining <= 0) {
+                        PENDING_RESURRECTS.remove(playerId);
+                        ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+                        if (player != null) {
+                            completeResurrection(server, player);
+                        }
+                    } else {
+                        entry.setValue(remaining);
+                    }
+                }
+            }
             if (PENDING_WAKE_FEEDBACK.isEmpty()) return;
             for (Map.Entry<UUID, PendingWakeFeedback> entry : PENDING_WAKE_FEEDBACK.entrySet()) {
                 PendingWakeFeedback pending = entry.getValue();
@@ -184,15 +213,31 @@ public class HeartsOfCinder implements ModInitializer {
         UUID playerId = target.getUuid();
         SLEEP_START_TICKS.remove(playerId);
         PENDING_WAKE_FEEDBACK.remove(playerId);
+        PENDING_RESURRECTS.put(playerId, RESURRECT_FADE_DELAY_TICKS);
+
+        sendResurrectPhase(target, RESURRECT_PHASE_FADE_TO_BLACK);
+
+        final ServerPlayerEntity resurrected = target;
+        source.sendFeedback(() -> Text.translatable(
+                "command.hearts_of_cinder.resurrect.success", resurrected.getDisplayName()), true);
+        return 1;
+    }
+
+    private static void completeResurrection(MinecraftServer server, ServerPlayerEntity target) {
+        UUID playerId = target.getUuid();
+        SLEEP_START_TICKS.remove(playerId);
+        PENDING_WAKE_FEEDBACK.remove(playerId);
 
         if (!target.isAlive() || target.getHealth() <= 0.0F) {
             SUPPRESS_DEATH_PENALTY.add(playerId);
             try {
-                target.networkHandler.player = source.getServer().getPlayerManager().respawnPlayer(target, false);
+                target.networkHandler.player = server.getPlayerManager().respawnPlayer(target, false);
                 target = target.networkHandler.player;
             } finally {
                 SUPPRESS_DEATH_PENALTY.remove(playerId);
             }
+        } else {
+            teleportToRespawnPoint(server, target);
         }
 
         HeartData data = (HeartData) target;
@@ -204,16 +249,14 @@ public class HeartsOfCinder implements ModInitializer {
         target.clearStatusEffects();
         target.extinguish();
         target.fallDistance = 0.0F;
+        target.setAir(target.getMaxAir());
+        target.setFrozenTicks(0);
         target.getHungerManager().setFoodLevel(20);
         target.getHungerManager().setSaturationLevel(5.0F);
-
-        if (target.interactionManager.getGameMode() == GameMode.SPECTATOR) {
-            GameMode fallback = source.getServer().getDefaultGameMode();
-            target.changeGameMode(fallback == GameMode.SPECTATOR ? GameMode.SURVIVAL : fallback);
-        }
+        target.changeGameMode(GameMode.SURVIVAL);
 
         refreshHearts(target, true);
-        ServerPlayNetworking.send(target, RESURRECT_RESET_PACKET, PacketByteBufs.empty());
+        sendResurrectPhase(target, RESURRECT_PHASE_FADE_FROM_BLACK);
 
         ServerWorld world = target.getServerWorld();
         double cx = target.getX();
@@ -223,11 +266,54 @@ public class HeartsOfCinder implements ModInitializer {
         world.spawnParticles(ParticleTypes.HEART, cx, cy + 0.25, cz, 8, 0.45, 0.35, 0.45, 0.04);
         world.spawnParticles(ParticleTypes.END_ROD, cx, cy, cz, 16, 0.45, 0.45, 0.45, 0.08);
         world.spawnParticles(ParticleTypes.FLAME, cx, cy, cz, 12, 0.4, 0.35, 0.4, 0.04);
+    }
 
-        final ServerPlayerEntity resurrected = target;
-        source.sendFeedback(() -> Text.translatable(
-                "command.hearts_of_cinder.resurrect.success", resurrected.getDisplayName()), true);
-        return 1;
+    private static void teleportToRespawnPoint(MinecraftServer server, ServerPlayerEntity target) {
+        BlockPos spawnPos = target.getSpawnPointPosition();
+        float spawnAngle = target.getSpawnAngle();
+        boolean spawnForced = target.isSpawnForced();
+        ServerWorld spawnWorld = server.getWorld(target.getSpawnPointDimension());
+        Optional<Vec3d> validRespawn = (spawnWorld != null && spawnPos != null)
+                ? PlayerEntity.findRespawnPosition(spawnWorld, spawnPos, spawnAngle, spawnForced, true)
+                : Optional.empty();
+
+        ServerWorld destWorld = (spawnWorld != null && validRespawn.isPresent())
+                ? spawnWorld
+                : server.getOverworld();
+        double x;
+        double y;
+        double z;
+        float yaw;
+        if (validRespawn.isPresent()) {
+            Vec3d pos = validRespawn.get();
+            x = pos.x;
+            y = pos.y;
+            z = pos.z;
+            BlockState blockState = destWorld.getBlockState(spawnPos);
+            if (blockState.isIn(BlockTags.BEDS) || blockState.isOf(Blocks.RESPAWN_ANCHOR)) {
+                Vec3d dir = Vec3d.ofBottomCenter(spawnPos).subtract(pos).normalize();
+                yaw = (float) MathHelper.wrapDegrees(MathHelper.atan2(dir.z, dir.x) * (180.0 / Math.PI) - 90.0);
+            } else {
+                yaw = spawnAngle;
+            }
+        } else {
+            BlockPos worldSpawn = destWorld.getSpawnPos();
+            x = worldSpawn.getX() + 0.5;
+            y = worldSpawn.getY();
+            z = worldSpawn.getZ() + 0.5;
+            yaw = destWorld.getSpawnAngle();
+        }
+
+        target.teleport(destWorld, x, y, z, yaw, 0.0F);
+        while (!destWorld.isSpaceEmpty(target) && target.getY() < destWorld.getTopY()) {
+            target.requestTeleport(target.getX(), target.getY() + 1.0, target.getZ());
+        }
+    }
+
+    private static void sendResurrectPhase(ServerPlayerEntity player, int phase) {
+        PacketByteBuf buffer = PacketByteBufs.create();
+        buffer.writeVarInt(phase);
+        ServerPlayNetworking.send(player, RESURRECT_RESET_PACKET, buffer);
     }
 
     public static void playHeartFeedback(ServerPlayerEntity player, int feedbackType) {

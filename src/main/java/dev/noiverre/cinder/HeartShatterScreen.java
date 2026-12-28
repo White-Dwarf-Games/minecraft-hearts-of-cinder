@@ -21,14 +21,15 @@ public class HeartShatterScreen extends Screen {
     private static final Identifier VANILLA_ICONS = new Identifier("minecraft", "textures/gui/icons.png");
     private static final Identifier CINDER_HEARTS = new Identifier(HeartsOfCinder.MOD_ID, "textures/gui/cinder_hearts.png");
 
-    private static final float CRACK_TIME = 0.25F;
-    private static final float SHATTER_TIME = 0.50F;
-    private static final float END_TIME = 1.20F;
-    private static final float FINAL_FADE_BLACK_START = 0.90F;
-    private static final float FINAL_FADE_BLACK_END = 1.50F;
-    private static final float FINAL_RESPAWN_REQUEST_TIME = 1.55F;
-    private static final float FINAL_MIN_BLACK_HOLD = 1.72F;
-    private static final float FINAL_RESPAWN_TIMEOUT = 4.50F;
+    private static final float TRAVEL_DURATION = 0.24F;
+    private static final float CRACK_OFFSET = 0.25F;
+    private static final float SHATTER_OFFSET = 0.50F;
+    private static final float END_OFFSET = 1.20F;
+    private static final float FINAL_FADE_BLACK_START_OFFSET = 0.90F;
+    private static final float FINAL_FADE_BLACK_END_OFFSET = 1.50F;
+    private static final float FINAL_RESPAWN_REQUEST_OFFSET = 1.55F;
+    private static final float FINAL_MIN_BLACK_HOLD_OFFSET = 1.72F;
+    private static final float FINAL_RESPAWN_TIMEOUT_OFFSET = 4.50F;
 
     private static final int[] SPLIT_X = {4, 5, 4, 5, 4, 5, 4, 4, 5};
 
@@ -66,6 +67,7 @@ public class HeartShatterScreen extends Screen {
     private final boolean isTemporary;
     private final boolean isFinalPermanent;
     private final boolean isHardcore;
+    private final int startHeartSlot;
     private final ParticleChunk[] chunks;
     private final ParticleChunk[] crumbs;
 
@@ -83,6 +85,8 @@ public class HeartShatterScreen extends Screen {
         this.isTemporary = isTemporary;
         this.isFinalPermanent = isFinalPermanent;
         this.isHardcore = isHardcore;
+        int totalHearts = Math.min(20, HeartHudState.getPermanentHearts() + HeartHudState.getTemporaryHearts());
+        this.startHeartSlot = Math.max(0, totalHearts - 1);
 
         Random random = new Random(System.nanoTime());
         float baseScale = isFinalPermanent ? 9.0F : 8.0F;
@@ -160,6 +164,10 @@ public class HeartShatterScreen extends Screen {
         return finished;
     }
 
+    public void cancelForResurrect() {
+        finished = true;
+    }
+
     @Override
     protected void init() {
         if (startNanos == 0L) {
@@ -188,9 +196,10 @@ public class HeartShatterScreen extends Screen {
         if (startNanos == 0L) {
             startNanos = System.nanoTime();
         }
-        float elapsed = (System.nanoTime() - startNanos) / 1_000_000_000.0F;
+        float rawElapsed = (System.nanoTime() - startNanos) / 1_000_000_000.0F;
+        float elapsed = rawElapsed - TRAVEL_DURATION;
 
-        if (!crackSoundPlayed && elapsed >= CRACK_TIME) {
+        if (!crackSoundPlayed && elapsed >= CRACK_OFFSET) {
             crackSoundPlayed = true;
             if (this.client != null) {
                 float pitch = isFinalPermanent ? 0.78F : 1.0F;
@@ -199,7 +208,7 @@ public class HeartShatterScreen extends Screen {
                         PositionedSoundInstance.master(HeartsOfCinder.HEART_CRACK_SOUND, pitch, vol));
             }
         }
-        if (!shatterSoundPlayed && elapsed >= SHATTER_TIME) {
+        if (!shatterSoundPlayed && elapsed >= SHATTER_OFFSET) {
             shatterSoundPlayed = true;
             if (this.client != null) {
                 float pitch = isFinalPermanent ? 0.72F : 1.0F;
@@ -209,19 +218,19 @@ public class HeartShatterScreen extends Screen {
             }
         }
         if (isFinalPermanent) {
-            if (!respawnRequested && elapsed >= FINAL_RESPAWN_REQUEST_TIME) {
+            if (!respawnRequested && elapsed >= FINAL_RESPAWN_REQUEST_OFFSET) {
                 respawnRequested = true;
                 HeartHudState.update(0, 0, 0, HeartHudState.getLastSleepStatus());
                 if (this.deadPlayer != null) {
                     this.deadPlayer.requestRespawn();
                 }
             }
-            if (elapsed >= FINAL_MIN_BLACK_HOLD) {
+            if (elapsed >= FINAL_MIN_BLACK_HOLD_OFFSET) {
                 boolean respawned = this.client != null
                         && this.client.player != null
                         && this.client.player != this.deadPlayer
                         && this.client.player.isAlive();
-                if (respawned || elapsed >= FINAL_RESPAWN_TIMEOUT) {
+                if (respawned || elapsed >= FINAL_RESPAWN_TIMEOUT_OFFSET) {
                     finished = true;
                     HeartsOfCinderClient.startRespawnFadeFromBlack();
                     if (this.client != null) {
@@ -232,11 +241,11 @@ public class HeartShatterScreen extends Screen {
                     return;
                 }
             }
-            if (elapsed >= FINAL_FADE_BLACK_END) {
+            if (elapsed >= FINAL_FADE_BLACK_END_OFFSET) {
                 context.fill(0, 0, this.width, this.height, 0xFF000000);
                 return;
             }
-        } else if (elapsed >= END_TIME) {
+        } else if (elapsed >= END_OFFSET) {
             finished = true;
             HeartsOfCinderClient.applyDeathHeartRemoval(this.deadPlayer);
             if (this.client != null) {
@@ -245,7 +254,7 @@ public class HeartShatterScreen extends Screen {
             return;
         }
 
-        float bgIn = MathHelper.clamp(elapsed / 0.14F, 0.0F, 1.0F);
+        float bgIn = MathHelper.clamp(rawElapsed / TRAVEL_DURATION, 0.0F, 1.0F);
         float maxBgAlpha = isFinalPermanent ? 0.90F : 0.84F;
         int bgAlpha = (int) (bgIn * maxBgAlpha * 255.0F);
         int bgRgb = isFinalPermanent ? 0x0B0204 : 0x0E0507;
@@ -257,13 +266,13 @@ public class HeartShatterScreen extends Screen {
 
         float shakeX = 0.0F;
         float shakeY = 0.0F;
-        if (elapsed >= CRACK_TIME && elapsed < SHATTER_TIME) {
-            float crackU = (elapsed - CRACK_TIME) / (SHATTER_TIME - CRACK_TIME);
+        if (elapsed >= CRACK_OFFSET && elapsed < SHATTER_OFFSET) {
+            float crackU = (elapsed - CRACK_OFFSET) / (SHATTER_OFFSET - CRACK_OFFSET);
             float amp = (isFinalPermanent ? 3.2F : 2.3F) * (0.55F + 0.45F * crackU);
             shakeX = MathHelper.sin(elapsed * 95.0F) * amp;
             shakeY = MathHelper.cos(elapsed * 112.0F) * amp * 0.65F;
-        } else if (elapsed >= SHATTER_TIME && elapsed < SHATTER_TIME + 0.24F) {
-            float u = (elapsed - SHATTER_TIME) / 0.24F;
+        } else if (elapsed >= SHATTER_OFFSET && elapsed < SHATTER_OFFSET + 0.24F) {
+            float u = (elapsed - SHATTER_OFFSET) / 0.24F;
             float decay = (1.0F - u) * (1.0F - u);
             float amp = (isFinalPermanent ? 8.5F : 5.5F) * decay;
             shakeX = MathHelper.sin(elapsed * 108.0F) * amp;
@@ -279,16 +288,19 @@ public class HeartShatterScreen extends Screen {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        if (elapsed < SHATTER_TIME) {
+        if (rawElapsed < TRAVEL_DURATION) {
+            renderTravelingHeart(context, texture, baseU, baseV, texW, texH,
+                    centerX, centerY, baseScale, rawElapsed / TRAVEL_DURATION);
+        } else if (elapsed < SHATTER_OFFSET) {
             renderIntactOrCrackedHeart(context, texture, baseU, baseV, texW, texH,
                     centerX + shakeX, centerY + shakeY, baseScale, elapsed);
         } else {
             renderExplosion(context, texture, baseU, baseV, texW, texH,
-                    centerX + shakeX, centerY + shakeY, elapsed - SHATTER_TIME);
+                    centerX + shakeX, centerY + shakeY, elapsed - SHATTER_OFFSET);
         }
 
-        if (elapsed >= SHATTER_TIME && elapsed < SHATTER_TIME + 0.16F) {
-            float u = (elapsed - SHATTER_TIME) / 0.16F;
+        if (elapsed >= SHATTER_OFFSET && elapsed < SHATTER_OFFSET + 0.16F) {
+            float u = (elapsed - SHATTER_OFFSET) / 0.16F;
             float flash = (1.0F - u) * (1.0F - u);
             int flashAlpha = (int) (flash * (isFinalPermanent ? 0.55F : 0.40F) * 255.0F);
             if (flashAlpha > 0) {
@@ -297,9 +309,9 @@ public class HeartShatterScreen extends Screen {
             }
         }
 
-        if (isFinalPermanent && elapsed >= FINAL_FADE_BLACK_START) {
+        if (isFinalPermanent && elapsed >= FINAL_FADE_BLACK_START_OFFSET) {
             float fadeU = MathHelper.clamp(
-                    (elapsed - FINAL_FADE_BLACK_START) / (FINAL_FADE_BLACK_END - FINAL_FADE_BLACK_START),
+                    (elapsed - FINAL_FADE_BLACK_START_OFFSET) / (FINAL_FADE_BLACK_END_OFFSET - FINAL_FADE_BLACK_START_OFFSET),
                     0.0F, 1.0F);
             float smooth = fadeU * fadeU * (3.0F - 2.0F * fadeU);
             int blackAlpha = MathHelper.clamp(Math.round(smooth * 255.0F), 0, 255);
@@ -316,13 +328,52 @@ public class HeartShatterScreen extends Screen {
         RenderSystem.disableBlend();
     }
 
-    private void renderIntactOrCrackedHeart(DrawContext context, Identifier texture, int baseU, int baseV,
-                                            int texW, int texH, float cx, float cy, float baseScale, float elapsed) {
-        float popT = MathHelper.clamp(elapsed / 0.16F, 0.0F, 1.0F);
-        float scale = baseScale * easeOutBack(popT);
+    private void renderTravelingHeart(DrawContext context, Identifier texture, int baseU, int baseV,
+                                      int texW, int texH, float centerX, float centerY,
+                                      float baseScale, float travelT) {
+        float t = MathHelper.clamp(travelT, 0.0F, 1.0F);
+        float ease = 1.0F - (1.0F - t) * (1.0F - t) * (1.0F - t);
+        float[] start = this.client != null
+                ? HeartsOfCinderClient.getHeartSlotCenter(this.client, this.startHeartSlot)
+                : new float[] {centerX, centerY};
+        float x = MathHelper.lerp(ease, start[0], centerX);
+        float y = MathHelper.lerp(ease, start[1], centerY) - 22.0F * MathHelper.sin(t * (float) Math.PI);
+        float scale = MathHelper.lerp(ease, 1.0F, baseScale);
         MatrixStack matrices = context.getMatrices();
 
-        float glowAlpha = (isFinalPermanent ? 0.34F : 0.24F) * MathHelper.clamp(elapsed / 0.12F, 0.0F, 1.0F);
+        float glowAlpha = (isFinalPermanent ? 0.34F : 0.24F) * ease;
+        if (glowAlpha > 0.01F) {
+            RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+            matrices.push();
+            matrices.translate(x, y, 199.0F);
+            float gScale = scale * 1.22F;
+            matrices.scale(gScale, gScale, 1.0F);
+            matrices.translate(-4.5F, -4.5F, 0.0F);
+            if (isTemporary) {
+                context.setShaderColor(1.0F, 0.58F, 0.24F, glowAlpha);
+            } else {
+                context.setShaderColor(1.0F, 0.18F, 0.18F, glowAlpha);
+            }
+            context.drawTexture(texture, 0, 0, baseU, baseV, 9, 9, texW, texH);
+            matrices.pop();
+            RenderSystem.defaultBlendFunc();
+        }
+
+        context.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+        matrices.push();
+        matrices.translate(x, y, 200.0F);
+        matrices.scale(scale, scale, 1.0F);
+        matrices.translate(-4.5F, -4.5F, 0.0F);
+        context.drawTexture(texture, 0, 0, baseU, baseV, 9, 9, texW, texH);
+        matrices.pop();
+    }
+
+    private void renderIntactOrCrackedHeart(DrawContext context, Identifier texture, int baseU, int baseV,
+                                            int texW, int texH, float cx, float cy, float baseScale, float elapsed) {
+        float scale = baseScale;
+        MatrixStack matrices = context.getMatrices();
+
+        float glowAlpha = isFinalPermanent ? 0.34F : 0.24F;
         if (glowAlpha > 0.01F) {
             RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
             matrices.push();
@@ -342,7 +393,7 @@ public class HeartShatterScreen extends Screen {
 
         context.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
-        if (elapsed < CRACK_TIME) {
+        if (elapsed < CRACK_OFFSET) {
             matrices.push();
             matrices.translate(cx, cy, 200.0F);
             matrices.scale(scale, scale, 1.0F);
@@ -352,7 +403,7 @@ public class HeartShatterScreen extends Screen {
             return;
         }
 
-        float crackU = MathHelper.clamp((elapsed - CRACK_TIME) / (SHATTER_TIME - CRACK_TIME), 0.0F, 1.0F);
+        float crackU = MathHelper.clamp((elapsed - CRACK_OFFSET) / (SHATTER_OFFSET - CRACK_OFFSET), 0.0F, 1.0F);
         float eased = crackU * crackU;
         float sep = (isFinalPermanent ? 0.55F : 0.42F) * (0.35F + 0.65F * eased);
         float tiltDeg = (isFinalPermanent ? 8.5F : 6.0F) * crackU;
