@@ -10,5 +10,17 @@
     "sounds": [
       "hearts_of_cinder:heart_stabilize"
     ]
+  },
+  "heart_crack": {
+    "subtitle": "subtitles.hearts_of_cinder.heart_crack",
+    "sounds": [
+      "hearts_of_cinder:heart_crack"
+    ]
+  },
+  "heart_shatter": {
+    "subtitle": "subtitles.hearts_of_cinder.heart_shatter",
+    "sounds": [
+      "hearts_of_cinder:heart_shatter"
+    ]
   }
 }

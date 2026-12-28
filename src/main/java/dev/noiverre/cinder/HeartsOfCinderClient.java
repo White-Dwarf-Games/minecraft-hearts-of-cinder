@@ -10,12 +10,15 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
+
+import java.lang.ref.WeakReference;
 
 public class HeartsOfCinderClient implements ClientModInitializer {
     public static final Identifier FAINT_HEART_3D_MODEL =
@@ -38,6 +41,21 @@ public class HeartsOfCinderClient implements ClientModInitializer {
     private static int animRequired = 1;
 
     private static int stabilizeTicksRemaining = 0;
+    private static WeakReference<ClientPlayerEntity> deathAnimationPlayer = null;
+
+    public static boolean hasDeathAnimationPlayed(ClientPlayerEntity player) {
+        return player != null && deathAnimationPlayer != null && deathAnimationPlayer.get() == player;
+    }
+
+    public static void markDeathAnimationPlayed(ClientPlayerEntity player) {
+        deathAnimationPlayer = player == null ? null : new WeakReference<>(player);
+    }
+
+    public static void clearActiveFeedback() {
+        flashTicksRemaining = 0;
+        progressTicksRemaining = 0;
+        stabilizeTicksRemaining = 0;
+    }
 
     @Override
     public void onInitializeClient() {
@@ -78,6 +96,9 @@ public class HeartsOfCinderClient implements ClientModInitializer {
             });
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (deathAnimationPlayer != null && client.player != null && deathAnimationPlayer.get() != client.player) {
+                deathAnimationPlayer = null;
+            }
             if (client.isPaused()) return;
             if (flashTicksRemaining > 0) flashTicksRemaining--;
             if (progressTicksRemaining > 0) progressTicksRemaining--;
@@ -85,9 +106,8 @@ public class HeartsOfCinderClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             HeartHudState.clear();
-            flashTicksRemaining = 0;
-            progressTicksRemaining = 0;
-            stabilizeTicksRemaining = 0;
+            clearActiveFeedback();
+            deathAnimationPlayer = null;
         });
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
             MinecraftClient client = MinecraftClient.getInstance();

@@ -5,5 +5,7 @@
   "message.hearts_of_cinder.sleep_too_short": "Sleep not counted: only %1$s ticks slept (need 100).",
   "message.hearts_of_cinder.no_temporary_hearts": "No temporary heart is waiting to stabilize.",
   "subtitles.hearts_of_cinder.faint_heart_consume": "Faint Heart ignites",
-  "subtitles.hearts_of_cinder.heart_stabilize": "Heart stabilizes"
+  "subtitles.hearts_of_cinder.heart_stabilize": "Heart stabilizes",
+  "subtitles.hearts_of_cinder.heart_crack": "Heart cracks",
+  "subtitles.hearts_of_cinder.heart_shatter": "Heart shatters"
 }

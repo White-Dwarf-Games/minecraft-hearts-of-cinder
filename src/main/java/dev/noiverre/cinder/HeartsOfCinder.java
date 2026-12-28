@@ -53,6 +53,8 @@ public class HeartsOfCinder implements ModInitializer {
                     new ConfigurableFaintHeartRecipe.Serializer());
     public static final SoundEvent FAINT_HEART_CONSUME_SOUND = registerSound("faint_heart_consume");
     public static final SoundEvent HEART_STABILIZE_SOUND = registerSound("heart_stabilize");
+    public static final SoundEvent HEART_CRACK_SOUND = registerSound("heart_crack");
+    public static final SoundEvent HEART_SHATTER_SOUND = registerSound("heart_shatter");
 
     private static SoundEvent registerSound(String name) {
         Identifier id = new Identifier(MOD_ID, name);
